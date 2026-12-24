@@ -6,11 +6,13 @@ from pathlib import Path
 
 from assistant import crm
 
+from .blackbox import BlackBox
 from .desk import SCENARIOS, Desk
 
 PAGE = Path(__file__).with_name("page.html")
 HOST, PORT = "127.0.0.1", 8000  # this computer only
-desk = Desk()
+blackbox = BlackBox(Path(__file__).with_name("audit_log.jsonl"))  # kept out of git
+desk = Desk(blackbox)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -34,6 +36,16 @@ class Handler(BaseHTTPRequestHandler):
             state["scenarios"] = SCENARIOS
             state["customers"] = {key: record["company"] for key, record in crm.ACCOUNTS.items()}
             self._send(200, state)
+        elif self.path == "/api/audit":
+            self._send(200, {"records": blackbox.records(), "check": blackbox.verify()})
+        elif self.path == "/api/audit/report":
+            data = blackbox.report().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="audit-report.txt"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         else:
             self._send(404, {"error": "not found"})
 
@@ -47,6 +59,9 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/decide":
                 found = desk.decide(int(body.get("id", 0)), bool(body.get("approve")))
                 self._send(200 if found else 404, {"ok": found})
+            elif self.path == "/api/audit/tamper":  # demo only: edit a record behind the recorder's back
+                done = blackbox.tamper_for_demo(int(body.get("n", 0)))
+                self._send(200 if done else 404, {"ok": done})
             else:
                 self._send(404, {"error": "not found"})
         except (ValueError, TypeError) as problem:

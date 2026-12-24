@@ -124,7 +124,8 @@ APPROVAL_TIMEOUT = 120  # seconds a request waits for a manager before it counts
 
 
 class Desk:
-    def __init__(self):
+    def __init__(self, blackbox=None):
+        self.blackbox = blackbox  # records every decision, if given
         self.lock = threading.Lock()
         self.jobs = []
         self.pending = []  # questions waiting for a person
@@ -165,14 +166,15 @@ class Desk:
                 self.pending.remove(question)
                 del self._waiting[question["id"]]
             job["status"] = "running"
-            job["asked"].append(
-                {
-                    "tool": action.tool,
-                    "args": action.args,
-                    "answer": "yes" if answer["yes"] else "no",
-                    "by": "the sales manager" if answered else "nobody (timed out, counted as no)",
-                }
-            )
+            decision = {
+                "tool": action.tool,
+                "args": action.args,
+                "answer": "yes" if answer["yes"] else "no",
+                "by": "the sales manager" if answered else "nobody (timed out, counted as no)",
+            }
+            job["asked"].append(decision)
+            if self.blackbox:
+                self.blackbox.add({"job": job["id"], "customer": job["customer_id"], **decision})
             return answer["yes"]
 
         result = handle(request, ObedientModel(), approver)
