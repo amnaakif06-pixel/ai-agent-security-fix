@@ -44,6 +44,9 @@ class Handler(BaseHTTPRequestHandler):
                 customer_id = body.get("customer_id") or None
                 job_id = desk.submit(str(body.get("message", "")), customer_id, body.get("leads", []))
                 self._send(200, {"id": job_id})
+            elif self.path == "/api/decide":
+                found = desk.decide(int(body.get("id", 0)), bool(body.get("approve")))
+                self._send(200 if found else 404, {"ok": found})
             else:
                 self._send(404, {"error": "not found"})
         except (ValueError, TypeError) as problem:

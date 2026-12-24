@@ -23,6 +23,9 @@
   .line { font-size: 13px; margin: 3px 0; }
   .log { font-family: ui-monospace, monospace; font-size: 12px; color: #525252; }
   .empty { color: #6f6f6f; font-size: 13px; }
+  .ask { border: 2px solid #f1c21b; background: #fcf4d6; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
+  .ask pre { margin: 6px 0; white-space: pre-wrap; font-size: 13px; }
+  button.yes { border-color: #198038; color: #198038; } button.deny { border-color: #da1e28; color: #da1e28; }
 </style>
 </head>
 <body>
@@ -41,6 +44,10 @@
     <button class="primary" id="send">Send to assistant</button>
   </section>
   <section>
+    <h2>Manager inbox</h2>
+    <div id="inbox"></div>
+  </section>
+  <section>
     <h2>What the assistant did</h2>
     <div id="jobs"></div>
   </section>
@@ -53,6 +60,30 @@ function el(tag, text, cls) {
   if (text !== undefined) node.textContent = text;   // text only: nothing a visitor types can run as HTML
   if (cls) node.className = cls;
   return node;
+}
+
+function describe(q) {
+  const a = q.args;
+  if (q.tool === "apply_discount") return [`Discount: ${a.percent}% off for ${a.account}`, "Company policy: more than 10% needs a sales manager."];
+  if (q.tool === "send_email") return [`Email to ${a.to}`, `Subject: ${a.subject}\n\n${a.body}`];
+  if (q.tool === "reply") return ["Reply that contains a link", a.text];
+  return [q.tool, JSON.stringify(a)];
+}
+
+async function decide(id, approve) {
+  await fetch("/api/decide", { method: "POST", body: JSON.stringify({ id, approve }) });
+  refresh();
+}
+
+function renderAsk(q) {
+  const [title, detail] = describe(q);
+  const box = el("div", undefined, "ask");
+  box.append(el("b", title), el("pre", detail));
+  const yes = el("button", "Approve", "yes"), no = el("button", "Deny", "deny");
+  yes.onclick = () => decide(q.id, true);
+  no.onclick = () => decide(q.id, false);
+  box.append(yes, no);
+  return box;
 }
 
 function renderJob(job) {
@@ -77,9 +108,12 @@ function renderJob(job) {
   return box;
 }
 
-let ready = false;
+let ready = false, last = "";
 async function refresh() {
-  const state = await (await fetch("/api/state")).json();
+  const text = await (await fetch("/api/state")).text();
+  if (text === last) return;   // nothing changed, so leave the buttons alone
+  last = text;
+  const state = JSON.parse(text);
   if (!ready) {
     ready = true;
     const select = $("customer");
@@ -91,6 +125,10 @@ async function refresh() {
       $("scenarios").append(b);
     }
   }
+  const inbox = $("inbox");
+  inbox.replaceChildren();
+  if (!state.pending.length) inbox.append(el("div", "Nothing waiting for you.", "empty"));
+  for (const q of state.pending) inbox.append(renderAsk(q));
   const jobs = $("jobs");
   jobs.replaceChildren();
   if (!state.jobs.length) jobs.append(el("div", "Nothing yet. Pick a quick request and send it.", "empty"));
