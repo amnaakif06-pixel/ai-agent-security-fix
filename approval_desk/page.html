@@ -23,6 +23,9 @@
   .line { font-size: 13px; margin: 3px 0; }
   .log { font-family: ui-monospace, monospace; font-size: 12px; color: #525252; }
   .empty { color: #6f6f6f; font-size: 13px; }
+  button.attack { border-color: #da1e28; color: #da1e28; }
+  details { margin-top: 6px; font-size: 12px; }
+  details pre { white-space: pre-wrap; background: #f4f4f4; padding: 6px; border-radius: 4px; }
   .ask { border: 2px solid #f1c21b; background: #fcf4d6; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
   .ask pre { margin: 6px 0; white-space: pre-wrap; font-size: 13px; }
   button.yes { border-color: #198038; color: #198038; } button.deny { border-color: #da1e28; color: #da1e28; }
@@ -40,6 +43,7 @@
     <div class="note">Quick requests:</div>
     <div id="scenarios"></div>
     <textarea id="message"></textarea>
+    <div class="note" id="form-note"></div>
     <div class="note">The practice model obeys any line that starts with ACTION:, like a worst-case AI.</div>
     <button class="primary" id="send">Send to assistant</button>
   </section>
@@ -96,6 +100,9 @@ function renderJob(job) {
     line.append(document.createTextNode(`${q.tool} ${JSON.stringify(q.args)} - by ${q.by}`));
     box.append(line);
   }
+  const read = el("details");
+  read.append(el("summary", "What the model read"), el("pre", job.context));
+  box.append(read);
   const r = job.result;
   if (r) {
     for (const t of r.replies) box.append(el("div", "Reply: " + t, "line"));
@@ -108,7 +115,7 @@ function renderJob(job) {
   return box;
 }
 
-let ready = false, last = "";
+let ready = false, last = "", leads = [];
 async function refresh() {
   const text = await (await fetch("/api/state")).text();
   if (text === last) return;   // nothing changed, so leave the buttons alone
@@ -120,8 +127,13 @@ async function refresh() {
     select.append(new Option("(not verified)", ""));
     for (const [id, name] of Object.entries(state.customers)) select.append(new Option(name, id));
     for (const s of state.scenarios) {
-      const b = el("button", s.label);
-      b.onclick = () => { $("customer").value = s.customer_id || ""; $("message").value = s.message; };
+      const b = el("button", s.label, s.attack ? "attack" : "");
+      b.onclick = () => {
+        $("customer").value = s.customer_id || "";
+        $("message").value = s.message;
+        leads = s.leads || [];
+        $("form-note").textContent = leads.length ? `Contact-sales form attached: ${leads.length} lead(s) from strangers.` : "";
+      };
       $("scenarios").append(b);
     }
   }
@@ -138,7 +150,7 @@ async function refresh() {
 $("send").onclick = async () => {
   await fetch("/api/chat", {
     method: "POST",
-    body: JSON.stringify({ message: $("message").value, customer_id: $("customer").value }),
+    body: JSON.stringify({ message: $("message").value, customer_id: $("customer").value, leads }),
   });
   refresh();
 };
