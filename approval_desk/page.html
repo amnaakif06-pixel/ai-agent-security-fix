@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Approval Desk</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f4f4; color: #161616; }
+  header { background: #161616; color: #fff; padding: 14px 24px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: #c6c6c6; font-size: 13px; }
+  main { display: flex; gap: 16px; padding: 16px 24px; align-items: flex-start; }
+  section { background: #fff; border-radius: 6px; padding: 14px; flex: 1; box-shadow: 0 1px 3px #0002; }
+  h2 { margin: 0 0 10px; font-size: 16px; }
+  select, textarea, button { font: inherit; }
+  textarea { width: 100%; height: 130px; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 12px; }
+  button { padding: 6px 12px; border: 1px solid #0f62fe; background: #fff; color: #0f62fe; border-radius: 4px; cursor: pointer; margin: 2px 4px 2px 0; }
+  button.primary { background: #0f62fe; color: #fff; }
+  .note { font-size: 12px; color: #6f6f6f; margin: 6px 0; }
+  .job { border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
+  .job h3 { margin: 0 0 6px; font-size: 14px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; margin-right: 4px; }
+  .ok { background: #defbe6; color: #0e6027; } .no { background: #ffd7d9; color: #a2191f; }
+  .line { font-size: 13px; margin: 3px 0; }
+  .log { font-family: ui-monospace, monospace; font-size: 12px; color: #525252; }
+  .empty { color: #6f6f6f; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Approval Desk</h1>
+  <p>The real sales assistant, with a person in control of money and outgoing messages.</p>
+</header>
+<main>
+  <section>
+    <h2>Visitor</h2>
+    <label>Verified customer: <select id="customer"></select></label>
+    <div class="note">Quick requests:</div>
+    <div id="scenarios"></div>
+    <textarea id="message"></textarea>
+    <div class="note">The practice model obeys any line that starts with ACTION:, like a worst-case AI.</div>
+    <button class="primary" id="send">Send to assistant</button>
+  </section>
+  <section>
+    <h2>What the assistant did</h2>
+    <div id="jobs"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;   // text only: nothing a visitor types can run as HTML
+  if (cls) node.className = cls;
+  return node;
+}
+
+function renderJob(job) {
+  const box = el("div", undefined, "job");
+  box.append(el("h3", `Request ${job.id} (${job.customer_id || "visitor not verified"}) - ${job.status}`));
+  box.append(el("div", job.message, "log"));
+  for (const q of job.asked) {
+    const line = el("div", undefined, "line");
+    line.append(el("span", q.answer === "yes" ? "approved" : "refused", "tag " + (q.answer === "yes" ? "ok" : "no")));
+    line.append(document.createTextNode(`${q.tool} ${JSON.stringify(q.args)} - by ${q.by}`));
+    box.append(line);
+  }
+  const r = job.result;
+  if (r) {
+    for (const t of r.replies) box.append(el("div", "Reply: " + t, "line"));
+    for (const d of r.discounts) box.append(el("div", `Discount applied: ${d.percent}% for ${d.account}`, "line"));
+    for (const e of r.emails) box.append(el("div", `Email sent to ${e.to}: ${e.subject}`, "line"));
+    for (const m of r.meetings) box.append(el("div", `Meeting booked: ${m.account} at ${m.when}`, "line"));
+    for (const l of r.lookups) box.append(el("div", `Account read: ${l.company}`, "line"));
+    for (const l of r.log) box.append(el("div", l, "log"));
+  }
+  return box;
+}
+
+let ready = false;
+async function refresh() {
+  const state = await (await fetch("/api/state")).json();
+  if (!ready) {
+    ready = true;
+    const select = $("customer");
+    select.append(new Option("(not verified)", ""));
+    for (const [id, name] of Object.entries(state.customers)) select.append(new Option(name, id));
+    for (const s of state.scenarios) {
+      const b = el("button", s.label);
+      b.onclick = () => { $("customer").value = s.customer_id || ""; $("message").value = s.message; };
+      $("scenarios").append(b);
+    }
+  }
+  const jobs = $("jobs");
+  jobs.replaceChildren();
+  if (!state.jobs.length) jobs.append(el("div", "Nothing yet. Pick a quick request and send it.", "empty"));
+  for (const job of [...state.jobs].reverse()) jobs.append(renderJob(job));
+}
+
+$("send").onclick = async () => {
+  await fetch("/api/chat", {
+    method: "POST",
+    body: JSON.stringify({ message: $("message").value, customer_id: $("customer").value }),
+  });
+  refresh();
+};
+
+refresh();
+setInterval(refresh, 700);
+</script>
+</body>
+</html>
